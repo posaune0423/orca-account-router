@@ -47,11 +47,39 @@ case "$2" in */widget/*) printf 'account=client\\nclaude=${CLIENT_CLAUDE}\\ncode
     else process.env.AGENT_ACCOUNT_ORCA_CLI = previousCli
     rmSync(dir, { recursive: true, force: true })
   }
-  return { dir, calls, failCli, cleanup }
+  return { dir, resolver, calls, failCli, cleanup }
 }
 
 type AgentLaunch = PluginHooks["agent.launch.before"]["event"]
 type FocusContext = NonNullable<PluginEvents["workspace.changed"]["context"]>
+
+const workspaceHost = (extra: { id: string; projectId?: string; path: string; hostId: string | null }[] = []) =>
+  mockHost({
+    capabilities: ["workspace:read"],
+    results: {
+      "workspace.list": {
+        truncated: false,
+        workspaces: [
+          ...[
+            "repo::/w/widget/be-2",
+            "repo::/w/widget/be",
+            "repo-a::/w/widget/be",
+            "repo-c::/w/widget/web",
+            "repo-b::/w/personal/app",
+            "repo::/w/personal/app",
+          ].map(id => ({
+            id,
+            kind: "worktree",
+            name: "main",
+            path: id.slice(id.indexOf("::") + 2),
+            branch: "main",
+            hostId: null,
+          })),
+          ...extra.map(row => ({ ...row, kind: "worktree", name: "main", branch: "main" })),
+        ],
+      },
+    },
+  })
 
 const launch = (agent: string, workspaceId: string | null, command: string): AgentLaunch => ({
   agent,
@@ -63,7 +91,7 @@ const launch = (agent: string, workspaceId: string | null, command: string): Age
 
 test("prefixes the routed account onto agent launches in a mapped workspace", async () => {
   const { cleanup } = stubs()
-  const worker = await mountWorker(main, { hooks: ["agent.launch.before"] })
+  const worker = await mountWorker(main, { host: workspaceHost(), hooks: ["agent.launch.before"] })
   const event = launch("claude", "repo::/w/widget/be-2", "claude '--chrome'")
   assert.deepEqual(await worker.hooks.fire("agent.launch.before", event), {
     kind: "continue",
@@ -80,7 +108,7 @@ test("prefixes the routed account onto agent launches in a mapped workspace", as
 
 test("passes launches it cannot route unchanged", async () => {
   const { cleanup } = stubs()
-  const worker = await mountWorker(main, { hooks: ["agent.launch.before"] })
+  const worker = await mountWorker(main, { host: workspaceHost(), hooks: ["agent.launch.before"] })
   for (const event of [
     launch("claude", "repo::/w/personal/app", "claude"),
     launch("claude", null, "claude"),
@@ -102,7 +130,7 @@ const focusOn =
 
 test("selects the focused workspace's Codex account once per workspace", async () => {
   const { calls, cleanup } = stubs()
-  const worker = await mountWorker(main, { events: ["workspace.changed"] })
+  const worker = await mountWorker(main, { host: workspaceHost(), events: ["workspace.changed"] })
   const focus = focusOn(worker)
 
   await focus("repo-a::/w/widget/be")
@@ -115,7 +143,7 @@ test("selects the focused workspace's Codex account once per workspace", async (
 
 test("selects again when focus returns to a workspace after another one", async () => {
   const { calls, cleanup } = stubs()
-  const worker = await mountWorker(main, { events: ["workspace.changed"] })
+  const worker = await mountWorker(main, { host: workspaceHost(), events: ["workspace.changed"] })
   const focus = focusOn(worker)
 
   await focus("repo-a::/w/widget/be")
@@ -181,7 +209,7 @@ test("ignores focus that names no local workspace path", async () => {
 
 test("retries the selection for the same workspace after a failed select", async () => {
   const { calls, failCli, cleanup } = stubs()
-  const worker = await mountWorker(main, { events: ["workspace.changed"] })
+  const worker = await mountWorker(main, { host: workspaceHost(), events: ["workspace.changed"] })
   const focus = () => focusOn(worker)("repo-a::/w/widget/be")
 
   failCli(true)
@@ -194,9 +222,86 @@ test("retries the selection for the same workspace after a failed select", async
   cleanup()
 })
 
+test("checks the host even when a worktree ID contains a path", async () => {
+  const { calls, cleanup } = stubs()
+  const path = "/w/widget/shared"
+  const host = workspaceHost([
+    { id: "identity:wt2:ssh:fixture", projectId: "remote", path, hostId: "ssh:fixture" },
+    { id: "identity:wt2:local:fixture", projectId: "local", path, hostId: "local" },
+  ])
+  const worker = await mountWorker(main, { host, hooks: ["agent.launch.before"], events: ["workspace.changed"] })
+  try {
+    for (const id of [`remote::${path}`, "identity:wt2:ssh:fixture", `unknown::${path}`]) {
+      const event = launch("claude", id, "claude")
+      assert.deepEqual(await worker.hooks.fire("agent.launch.before", event), { kind: "continue", event })
+      await focusOn(worker)(id)
+    }
+    assert.deepEqual(calls(), [])
+
+    const event = launch("codex", `local::${path}`, "codex")
+    assert.deepEqual(await worker.hooks.fire("agent.launch.before", event), {
+      kind: "continue",
+      event: {
+        ...event,
+        command:
+          `CLAUDE_CONFIG_DIR='${CLIENT_CLAUDE}' ORCA_CLAUDE_INJECTED_CONFIG_DIR= ` +
+          `CODEX_HOME='${CLIENT_CODEX}' ORCA_CODEX_HOME='${CLIENT_CODEX}' codex`,
+      },
+    })
+    await focusOn(worker)("identity:wt2:local:fixture")
+    assert.deepEqual(calls(), ["account select --agent codex --account fixture-codex --json"])
+  } finally {
+    await worker.deactivate()
+    cleanup()
+  }
+})
+
+test("selects again on returning from a focus with no local path", async () => {
+  const { calls, cleanup } = stubs()
+  const worker = await mountWorker(main, { host: workspaceHost(), events: ["workspace.changed"] })
+  try {
+    const focus = focusOn(worker)
+    await focus("repo-a::/w/widget/be")
+    await focus("folder:gone")
+    assert.deepEqual(calls(), ["account select --agent codex --account fixture-codex --json"])
+    await focus("repo-a::/w/widget/be")
+    assert.deepEqual(calls(), [
+      "account select --agent codex --account fixture-codex --json",
+      "account select --agent codex --account fixture-codex --json",
+    ])
+  } finally {
+    await worker.deactivate()
+    cleanup()
+  }
+})
+
+test("applies an added or changed Codex route on the next focus event for the same path", async () => {
+  const { calls, resolver, cleanup } = stubs()
+  const worker = await mountWorker(main, { host: workspaceHost(), events: ["workspace.changed"] })
+  try {
+    const focus = () => focusOn(worker)("repo-b::/w/personal/app")
+    const routeTo = (id: string) =>
+      writeFileSync(resolver, `#!/bin/sh\nprintf 'account=personal\\ncodex=/profiles/codex-accounts/${id}/home\\n'\n`)
+    await focus()
+    assert.deepEqual(calls(), [])
+    routeTo("fixture-first")
+    await focus()
+    assert.deepEqual(calls(), ["account select --agent codex --account fixture-first --json"])
+    routeTo("fixture-second")
+    await focus()
+    assert.deepEqual(calls(), [
+      "account select --agent codex --account fixture-first --json",
+      "account select --agent codex --account fixture-second --json",
+    ])
+  } finally {
+    await worker.deactivate()
+    cleanup()
+  }
+})
+
 test("logs the exact launch and focus messages", async () => {
   const { cleanup } = stubs()
-  const worker = await mountWorker(main, { hooks: ["agent.launch.before"], events: ["workspace.changed"] })
+  const worker = await mountWorker(main, { host: workspaceHost(), hooks: ["agent.launch.before"], events: ["workspace.changed"] })
   try {
     const path = "/w/widget/be"
     for (const agent of ["claude", "codex"]) {
@@ -222,7 +327,10 @@ test("uses the bundled resolver when no override is set", async () => {
     const config = join(dir, "config")
     writeFileSync(config, "route * personal\ndir personal claude /profiles/personal/home\n")
     process.env.AGENT_ACCOUNTS_FILE = config
-    const worker = await mountWorker(main, { hooks: ["agent.launch.before"] })
+    const worker = await mountWorker(main, {
+      host: workspaceHost([{ id: `repo::${dir}`, path: dir, hostId: null }]),
+      hooks: ["agent.launch.before"],
+    })
     try {
       const event = launch("claude", `repo::${dir}`, "claude")
       assert.deepEqual(await worker.hooks.fire("agent.launch.before", event), {

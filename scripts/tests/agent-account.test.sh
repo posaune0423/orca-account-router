@@ -97,8 +97,9 @@ path personal ${bot_home}/nested
 path personal ${work_ssh}
 path client ~/home-bot
 path client ${TMP}/bots/spaced bot  # an inline comment, as in the README
+path client ${TMP}/bots/commented bot  # primary # secondary
 EOF
-mkdir -p "${TMP}/home/home-bot" "${TMP}/bots/spaced bot"
+mkdir -p "${TMP}/home/home-bot" "${TMP}/bots/spaced bot" "${TMP}/bots/commented bot"
 assert_eq "$(resolve "${bot_home}")" "${client_out}" "path route for a directory without a remote"
 assert_eq "$(resolve "${bot_home}/")" "${client_out}" "path route with a trailing slash"
 assert_eq "$(resolve "${bot_home}/memory")" "${client_out}" "path route covers subdirectories"
@@ -108,6 +109,7 @@ assert_eq "$(resolve "${bot_home}/nested")" "${personal_out}" "longest path pref
 assert_eq "$(resolve "${work_ssh}")" "${personal_out}" "path route beats the owner route"
 assert_eq "$(HOME="${TMP}/home" resolve "${TMP}/home/home-bot")" "${client_out}" "~ expands to HOME"
 assert_eq "$(resolve "${TMP}/bots/spaced bot")" "${client_out}" "inline comment after a directory with a space"
+assert_eq "$(resolve "${TMP}/bots/commented bot")" "${client_out}" "inline comment can contain another hash marker"
 mv "${AGENT_ACCOUNTS_FILE}.orig" "${AGENT_ACCOUNTS_FILE}"
 cp "${AGENT_ACCOUNTS_FILE}" "${AGENT_ACCOUNTS_FILE}.orig"
 echo 'path client /' >>"${AGENT_ACCOUNTS_FILE}"
@@ -141,6 +143,30 @@ route acme client
 dir client codex /profiles/codex-client/home
 EOF
 assert_eq "$(cd "${work_ssh}" && bash "${SCRIPT}")" $'account=client\ncodex=/profiles/codex-client/home' "defaults to PWD"
+
+# Swap in a new config while the owner route is matched. Neither complete config chooses the mixed result.
+cat >"${AGENT_ACCOUNTS_FILE}" <<'EOF'
+route Acme original
+dir original codex /profiles/original/home
+EOF
+cat >"${AGENT_ACCOUNTS_FILE}.next" <<'EOF'
+route acme replacement
+dir replacement codex /profiles/replacement/home
+dir original codex /profiles/other/home
+EOF
+mkdir "${TMP}/bin"
+export REAL_TR="$(command -v tr)"
+cat >"${TMP}/bin/tr" <<'EOF'
+#!/usr/bin/env bash
+input="$(cat)"
+if [[ "${input}" == Acme ]]; then
+	mv "${AGENT_ACCOUNTS_FILE}.next" "${AGENT_ACCOUNTS_FILE}"
+fi
+printf '%s' "${input}" | "${REAL_TR}" "$@"
+EOF
+chmod +x "${TMP}/bin/tr"
+assert_eq "$(PATH="${TMP}/bin:${PATH}" resolve "${work_ssh}")" $'account=original\ncodex=/profiles/original/home' "route and directories come from the same config revision"
+assert_eq "$(resolve "${work_ssh}")" $'account=replacement\ncodex=/profiles/replacement/home' "next resolution uses the replacement config"
 
 echo "agent-account: ${pass} passed, ${fail} failed"
 [[ "${fail}" -eq 0 ]]

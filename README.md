@@ -22,7 +22,9 @@ cd orca-account-router
 orca plugin install "$PWD"
 ```
 
-Review the requested access, then rerun the approval command Orca prints if you agree. The plugin runs as a trusted worker with your user account's machine access. It reads workspace metadata and the local routing file, runs the bundled resolver, and invokes the Orca CLI to select Codex. For Git installs, Orca uses the latest version tag or the default branch if there are no version tags. Append `@vX.Y.Z` to pin a release. Update with `orca plugin update posaune0423.account-router`. For a local install, repeat the folder install command from the updated checkout.
+Review the requested access, then rerun the approval command Orca prints if you agree. The plugin runs as a trusted worker with your user account's machine access. It reads workspace metadata and the local routing file, runs the bundled resolver, and invokes the Orca CLI to select Codex.
+
+For Git installs, Orca uses the latest version tag or the default branch if there are no version tags. Append `@vX.Y.Z` to choose the initial version. `orca plugin update posaune0423.account-router` can then move that install to the latest version tag. Use `@<full-commit-sha>` to keep it fixed during updates. For a tagged version whose release workflow completed, choose a version from [GitHub Releases](https://github.com/posaune0423/orca-account-router/releases). For a local install, repeat the folder install command from the updated checkout.
 
 The [Orca 1.4.311 worker loader](https://github.com/stablyai/orca/blob/v1.4.311/src/main/plugins/workers/child-runtime/plugin-worker-source-hooks.ts#L36-L106) transpiles the TypeScript entry directly. Both install paths use the committed source and bundled shell scripts. Keep development dependencies out of the folder passed to `install`.
 
@@ -65,7 +67,8 @@ The wrapper reads the same routing file from the chat's launch directory and sta
 ## Behavior and limits
 
 - Terminal launches of Claude Code and Codex use `agent.launch.before` to prefix the resolved directories to the command. Both directories are passed through so agent subprocesses can inherit the route. Launches continue with the original command when no mapping can be applied.
-- Focusing a local workspace selects only its Codex account with `orca account select --agent codex`. That selection is global to the Orca host. A missing mapping leaves the existing selection in place, and a failed selection can retry on the next workspace event. Claude chats use the launch wrapper. With the default Claude command, new chats use Orca's selected Claude account.
+- Focusing a local workspace selects only its Codex account with `orca account select --agent codex`. That selection is global to the Orca host. A missing mapping leaves the existing selection in place. A new or changed mapping can take effect on the next workspace event, and a failed selection can retry. Claude chats use the launch wrapper. With the default Claude command, new chats use Orca's selected Claude account.
+- The plugin uses Orca's workspace list to confirm that a workspace is local. If Orca omits a workspace from that list, for example because the result is truncated, the plugin leaves the launch command and account selection as they are.
 - Orca records its selected Claude account separately from the wrapper's actual login. Usage display, automatic switching after a limit, and resuming an existing chat can use the recorded account. See [upstream #53522](https://github.com/stablyai/orca/issues/53522).
 - Codex chats share Orca's app-server and reconnects can bypass the launch command. A Codex wrapper cannot reliably set the account per chat. Focus-based selection remains a workaround for the next chat.
 - The plugin logs successful routes as `<agent> in <path> -> <account>` and `focused <path> -> <account>`. Logs may contain local paths and account aliases.
@@ -83,4 +86,4 @@ If needed, reselect your previous Codex account in Orca. The routing file can re
 
 ## Develop
 
-Use Bun, Node.js 24 or later, `just`, and the Orca 1.4.311 CLI. Run `just setup` to install locked development dependencies and generate Orca's matching types. Run `just check` for lint, strict type checking, the Orca and shell tests, and offline package validation. See [Contributing](CONTRIBUTING.md) for the release process.
+Use Bun, Node.js 24 or later, `just`, and the Orca 1.4.311 CLI. Run `just setup` to install locked development dependencies and generate Orca's matching types. Run `just check` for lint, strict type checking, the Orca and shell tests, and offline package validation. If your CLI is named `orca-ide`, export `ORCA_CLI=orca-ide` before running either command. See [Contributing](CONTRIBUTING.md) for the release process.

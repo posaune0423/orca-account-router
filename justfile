@@ -26,7 +26,12 @@ validate:
     set -euo pipefail
     package=$(mktemp -d)
     trap 'rm -rf "$package"' EXIT
-    git ls-files --cached --others --exclude-standard -z | tar -cf - --null -T - | tar -xf - -C "$package"
+    git ls-files --cached --others --exclude-standard --deduplicate -z |
+      while IFS= read -r -d '' path; do
+        if [[ -f "$path" || -L "$path" ]]; then
+          printf '%s\0' "$path"
+        fi
+      done | tar -cf - --null -T - | tar -xf - -C "$package"
     {{ quote(orca) }} plugin validate "$package" --json
 
 check: lint typecheck test validate

@@ -51,6 +51,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 [[ -f "${FILE}" ]] || exit 0
+config="$(<"${FILE}")"
 
 lc() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 
@@ -94,7 +95,7 @@ while read -r kind key value _ || [[ -n "${kind}" ]]; do
 	elif [[ -n "${owner_lc}" && "$(lc "${key}")" == "${owner_lc}" ]]; then
 		account="${value}"
 	fi
-done <"${FILE}"
+done <<<"${config}"
 # A path route covers a directory without an owner (an Orca bot home, say) and
 # beats owner routes; the longest matching prefix wins. Both sides are compared
 # as physical paths (no `..`, symlinks resolved) when the directory exists.
@@ -113,7 +114,7 @@ path_len=0
 path_line='^[[:space:]]*path[[:space:]]+([^[:space:]]+)[[:space:]]+(.*[^[:space:]])[[:space:]]*$'
 while IFS= read -r line || [[ -n "${line}" ]]; do
 	# A ` #` starts an inline comment; spaces inside the directory are kept.
-	[[ "${line}" =~ ^(.*[^[:space:]])[[:space:]]+#.*$ ]] && line="${BASH_REMATCH[1]}"
+	line="${line%%[[:space:]]#*}"
 	[[ "${line}" =~ ${path_line} ]] || continue
 	route_account="${BASH_REMATCH[1]}"
 	prefix="${BASH_REMATCH[2]}"
@@ -129,7 +130,7 @@ while IFS= read -r line || [[ -n "${line}" ]]; do
 		account="${route_account}"
 		path_len=${#prefix}
 	fi
-done <"${FILE}"
+done <<<"${config}"
 account="${account:-${fallback}}"
 [[ -n "${account}" ]] || exit 0
 
@@ -149,7 +150,7 @@ while IFS= read -r line || [[ -n "${line}" ]]; do
 	claude) claude="${path}" ;;
 	codex) codex="${path}" ;;
 	esac
-done <"${FILE}"
+done <<<"${config}"
 
 printf 'account=%s\n' "${account}"
 [[ -z "${claude}" ]] || printf 'claude=%s\n' "${claude}"

@@ -8,7 +8,7 @@ export type Resolution = {
   codex?: string
 }
 
-type Workspace = { id: string; path: string; hostId: string | null }
+type Workspace = { id: string; path: string; hostId: string | null; projectId?: string | null }
 
 const ROUTED_AGENTS = new Set(["claude", "codex"])
 
@@ -35,7 +35,11 @@ export function workspacePath(workspaceId: string | null | undefined) {
 
 /** Path of the workspace `workspace.list` gives this id, when it lives on this machine. */
 export function listedPath(workspaces: readonly Workspace[], id: string) {
-  const ws = workspaces.find(row => row.id === id)
+  // The launch hook can send a raw worktree id while the list uses an identity id.
+  const rawPath = workspacePath(id)
+  const ws = workspaces.find(row => row.id === id) ?? workspaces.find(row =>
+    row.projectId && row.path === rawPath && id === `${row.projectId}::${rawPath}`,
+  )
   if (!ws || (ws.hostId !== null && ws.hostId !== "local")) return null
   return ws.path?.startsWith("/") ? ws.path : null
 }

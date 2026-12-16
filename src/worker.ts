@@ -13,7 +13,7 @@ import { promisify } from "node:util"
 
 import type { OrcaWorkerApi } from "orca/worker"
 
-import { codexAccountId, launchCommand, listedPath, parseResolution, workspacePath } from "./routing.ts"
+import { codexAccountId, launchCommand, listedPath, parseResolution } from "./routing.ts"
 
 const run = promisify(execFile)
 const RESOLVE_TIMEOUT_MS = 1500
@@ -46,11 +46,8 @@ async function resolve(dir: string) {
 }
 
 export default function activate(orca: OrcaWorkerApi) {
-  // Worktree ids carry their path; folder ids (`folder:<id>`) need Orca's workspace list.
   async function pathOf(id: string | null | undefined) {
     if (!id) return null
-    const path = workspacePath(id)
-    if (path) return path
     const { workspaces } = await orca.host.call("workspace.list", {})
     return listedPath(workspaces, id)
   }
@@ -73,31 +70,33 @@ export default function activate(orca: OrcaWorkerApi) {
     return next({ ...event, command })
   })
 
-  // The focused workspace is known by its id alone: names and branches repeat across repos
-  // (every main checkout is "main" on "main"). Skip terminal churn in the same workspace, but
-  // only once its selection fully succeeded: a failed resolve or select is retried next event.
-  let selectedPath: string | null = null
+  // Terminal changes also emit workspace.changed. Resolve again, but skip an identical selection.
+  let selected: { path: string; accountId: string } | null = null
   let unroutable: string | null | undefined = null
   orca.events.on("workspace.changed", async ({ context }) => {
     const id = context?.workspaceId
     try {
       const path = await pathOf(id)
       if (!path) {
+        selected = null
         if (id && id !== unroutable) orca.log(`focused ${id} has no local path; selection left as is`)
         unroutable = id
         return
       }
-      if (path === selectedPath) return
       const resolution = await resolve(path)
-      const accountId = resolution && codexAccountId(resolution)
-      if (resolution && accountId) {
-        const cli = orcaCliPath()
-        if (!cli) throw new Error("orca CLI not found; set AGENT_ACCOUNT_ORCA_CLI to its path")
-        await run(cli, ["account", "select", "--agent", "codex", "--account", accountId, "--json"])
-        orca.log(`focused ${path} -> ${resolution.account}`)
+      const accountId = codexAccountId(resolution)
+      if (!resolution || !accountId) {
+        selected = null
+        return
       }
-      selectedPath = path
+      if (selected?.path === path && selected.accountId === accountId) return
+      const cli = orcaCliPath()
+      if (!cli) throw new Error("orca CLI not found; set AGENT_ACCOUNT_ORCA_CLI to its path")
+      await run(cli, ["account", "select", "--agent", "codex", "--account", accountId, "--json"])
+      selected = { path, accountId }
+      orca.log(`focused ${path} -> ${resolution.account}`)
     } catch (error) {
+      selected = null
       orca.log(`account select failed: ${error}`)
     }
   })
