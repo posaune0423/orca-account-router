@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - name: Get the Orca 1.4.311 CLI
+        shell: bash
+        run: |
+          archive="$RUNNER_TEMP/orca.zip"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/stablyai/orca/releases/download/v1.4.311/Orca-1.4.311-arm64-mac.zip \
+            --output "$archive"
+          echo "758cb0071a052688f8fd19fa02a633d219e7b418e0f6d75af34fa9acd6c9cfaf  $archive" |
+            shasum -a 256 -c -
+          ditto -x -k "$archive" "$RUNNER_TEMP/orca"
+          cli="$RUNNER_TEMP/orca/Orca.app/Contents/Resources/bin/orca"
+          test "$("$cli" --version)" = "1.4.311"
+          echo "ORCA_CLI=$cli" >> "$GITHUB_ENV"
+      - name: Verify the source-only package
+        run: |
+          test -z "$(git ls-files -- 'dist/**' 'src/*.js' 'src/*.mjs')"
+          test -x scripts/agent-account.sh
+          test -x scripts/claude-account-launch.sh
+          "$ORCA_CLI" plugin validate . --json
+          "$ORCA_CLI" plugin inspect . --json
+      - name: Set up the development environment
+        run: |
+          brew install just
+          just setup
+      - name: Lint, typecheck, and test
+        run: just check

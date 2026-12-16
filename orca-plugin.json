@@ -1,0 +1,18 @@
+{
+  "manifestVersion": 2,
+  "id": "account-router",
+  "name": "Account Router",
+  "version": "0.2.0",
+  "description": "Routes Claude Code and Codex terminal launches by workspace and selects Codex on workspace focus.",
+  "engines": {
+    "orca": ">=1.4.311"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "capabilities": [{ "kind": "workspace:read" }],
+  "contributes": {
+    "hooks": [{ "event": "agent.launch.before" }],
+    "events": [{ "on": "workspace.changed" }]
+  }
+}

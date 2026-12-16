@@ -1,0 +1,26 @@
+name: Bug report
+description: Report unexpected account routing or installation behavior
+title: "Bug: "
+labels: [bug]
+body:
+  - type: input
+    id: versions
+    attributes:
+      label: Versions and OS
+      description: Include the Account Router version, Orca version, and operating system.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Describe how you installed the plugin and how you launched the agent or focused the workspace. Use a synthetic mapping and paths.
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected and actual behavior
+      description: Redact account identifiers, private remotes, and local paths from any logs.
+    validations:
+      required: true

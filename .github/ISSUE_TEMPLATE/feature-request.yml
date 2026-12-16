@@ -1,0 +1,17 @@
+name: Feature request
+description: Suggest an improvement to Account Router
+title: "Feature: "
+labels: [enhancement]
+body:
+  - type: textarea
+    id: use-case
+    attributes:
+      label: Use case
+      description: Describe what you are trying to route and where the current behavior falls short.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Suggested change
+      description: Include relevant upstream Orca issues or pull requests.
