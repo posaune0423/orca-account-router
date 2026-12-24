@@ -1,9 +1,9 @@
 // Routes Claude Code and Codex to the account mapped for each repository owner.
 //
-// - agent.launch.before: terminal launches get CLAUDE_CONFIG_DIR / CODEX_HOME set in
-//   front of the command (Orca overwrites those two in the hook's `env`).
+// - agent.launch.before: terminal launches get the routed homes in front of the
+//   command, or validate Orca's selected home for a Codex failover route.
 // - workspace.changed: focusing a workspace selects its Codex account for the next chat.
-//   Claude chats use the Claude Command wrapper to resolve their account at launch.
+//   A Codex failover route keeps an active account it allows.
 //
 // The bundled resolver reads the machine-local account mapping.
 import { execFile } from "node:child_process"
@@ -13,10 +13,11 @@ import { promisify } from "node:util"
 
 import type { OrcaWorkerApi } from "orca/worker"
 
-import { codexAccountId, launchCommand, listedPath, parseResolution } from "./routing.ts"
+import { codexAccountId, launchCommand, listedPath, parseResolution, quote } from "./routing.ts"
 
 const run = promisify(execFile)
 const RESOLVE_TIMEOUT_MS = 1500
+const codexLauncher = fileURLToPath(new URL("../scripts/codex-account-launch.sh", import.meta.url))
 
 function firstExisting(candidates: readonly (string | undefined)[]) {
   return candidates.find(path => path && existsSync(path)) ?? null
@@ -60,12 +61,16 @@ export default function activate(orca: OrcaWorkerApi) {
       if (!dir) return undefined
       resolution = await resolve(dir)
     } catch (error) {
+      if (event.agent === "codex") return { deny: "Cannot verify the Codex route for this Orca launch" }
       orca.log(`resolve failed for ${dir ?? event.workspaceId}: ${error}`)
       return undefined
     }
     if (!resolution) return undefined
-    const command = launchCommand(event.agent, event.command, resolution)
-    if (!command) return undefined
+    const routed = launchCommand(event.agent, event.command, resolution)
+    const command = event.agent === "codex" && resolution.codexFailover?.length
+      ? `${quote(codexLauncher)} --check-orca && ${routed ?? event.command}`
+      : routed
+    if (command === null) return undefined
     orca.log(`${event.agent} in ${dir} -> ${resolution.account}`)
     return next({ ...event, command })
   })
@@ -84,16 +89,31 @@ export default function activate(orca: OrcaWorkerApi) {
         return
       }
       const resolution = await resolve(path)
-      const accountId = codexAccountId(resolution)
+      const accountId = codexAccountId(resolution?.codex)
       if (!resolution || !accountId) {
         selected = null
         return
       }
-      if (selected?.path === path && selected.accountId === accountId) return
+      const backups = resolution.codexFailover
+      if (!backups?.length && selected?.path === path && selected.accountId === accountId) return
       const cli = orcaCliPath()
       if (!cli) throw new Error("orca CLI not found; set AGENT_ACCOUNT_ORCA_CLI to its path")
+      if (backups?.length) {
+        selected = null
+        const { stdout } = await run(cli, ["account", "list", "--agent", "codex", "--json"], {
+          timeout: RESOLVE_TIMEOUT_MS,
+        })
+        const reply: { ok?: boolean; result?: { activeAccountId?: unknown } } = JSON.parse(stdout)
+        const active = reply.result?.activeAccountId
+        if (!reply.ok || (active !== null && typeof active !== "string")) {
+          throw new Error("Could not read the selected Codex account")
+        }
+        if (active === accountId || (active !== null && backups.some(home => active === codexAccountId(home)))) {
+          return
+        }
+      }
       await run(cli, ["account", "select", "--agent", "codex", "--account", accountId, "--json"])
-      selected = { path, accountId }
+      selected = backups?.length ? null : { path, accountId }
       orca.log(`focused ${path} -> ${resolution.account}`)
     } catch (error) {
       selected = null

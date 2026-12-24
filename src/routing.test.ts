@@ -25,7 +25,20 @@ test("parseResolution reads the resolver's key=value lines", () => {
   const out = `account=client\nclaude=${CLIENT.claude}\ncodex=${CLIENT.codex}\n`
   assert.deepEqual(parseResolution(out), CLIENT)
   assert.deepEqual(parseResolution("account=partial\ncodex=/x=y\n"), { account: "partial", codex: "/x=y" })
+  assert.deepEqual(parseResolution(out + "codex-failover=/one backup\ncodex-failover=/two=backup\n"), {
+    ...CLIENT,
+    codexFailover: ["/one backup", "/two=backup"],
+  })
   assert.equal(parseResolution(""), null)
+})
+
+test("launchCommand keeps the selected Codex home on failover routes", () => {
+  const resolution = { ...CLIENT, codexFailover: ["/backup"] }
+  assert.equal(
+    launchCommand("codex", "codex resume id", resolution),
+    `CLAUDE_CONFIG_DIR='${CLIENT.claude}' ORCA_CLAUDE_INJECTED_CONFIG_DIR= codex resume id`,
+  )
+  assert.equal(launchCommand("claude", "claude", resolution), launchCommand("claude", "claude", CLIENT))
 })
 
 test("workspacePath takes the path after the repo id", () => {
@@ -60,8 +73,7 @@ test("launchCommand refuses a directory it cannot quote", () => {
 })
 
 test("codexAccountId reads the id only from an Orca-managed Codex home", () => {
-  assert.equal(codexAccountId(CLIENT), "fixture-codex")
-  assert.equal(codexAccountId({ account: "own", claude: CLIENT.claude, codex: "/Users/me/.codex" }), null)
-  assert.equal(codexAccountId({ account: "partial", claude: CLIENT.claude }), null)
-  assert.equal(codexAccountId(null), null)
+  assert.equal(codexAccountId(CLIENT.codex), "fixture-codex")
+  assert.equal(codexAccountId("/Users/me/.codex"), null)
+  assert.equal(codexAccountId(undefined), null)
 })

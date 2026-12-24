@@ -10,8 +10,10 @@ lint:
     bun run oxlint --deny typescript/no-explicit-any src
     bash -n scripts/agent-account.sh
     bash -n scripts/claude-account-launch.sh
+    bash -n scripts/codex-account-launch.sh
     bash -n scripts/tests/agent-account.test.sh
     bash -n scripts/tests/claude-account-launch.test.sh
+    bash -n scripts/tests/codex-account-launch.test.sh
 
 typecheck:
     bun run tsc --noEmit
@@ -20,6 +22,7 @@ test:
     {{ quote(orca) }} plugin test . --json
     bash scripts/tests/agent-account.test.sh
     bash scripts/tests/claude-account-launch.test.sh
+    bash scripts/tests/codex-account-launch.test.sh
 
 validate:
     #!/usr/bin/env bash

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Picks the Claude Code and Codex config directories (CLAUDE_CONFIG_DIR /
-# CODEX_HOME) for a directory. The worker and Claude launch wrapper share
+# CODEX_HOME) for a directory. The worker and launch wrappers share
 # this machine-local mapping:
 #
 #   route acme client            # owner (GitHub user/org) -> account
@@ -9,12 +9,13 @@
 #   dir client claude /path/to/home  # account tool directory (rest of the line)
 #   dir client codex /path/to/home
 #   dir personal claude-failover /path/to/another/home  # additional Orca chat account
+#   dir personal codex-failover /path/to/another/home
 #
 # The owner comes from the origin remote, else from a <ghq root>/<host>/<owner>/
 # path. Owners match case-insensitively. Prints `account=`, `claude=` and
-# `codex=` lines for the tools the account defines, plus `claude-failover=`
-# for each additional Claude chat account; prints nothing when the
-# file or a matching route is missing.
+# `codex=` lines for the tools the account defines, plus `claude-failover=` and
+# `codex-failover=` for additional accounts. Prints nothing when the file or
+# a matching route is missing.
 set -euo pipefail
 
 FILE="${AGENT_ACCOUNTS_FILE:-${XDG_CONFIG_HOME:-${HOME}/.config}/agent-accounts/config}"
@@ -139,6 +140,7 @@ account="${account:-${fallback}}"
 claude=""
 codex=""
 claude_failover=()
+codex_failover=()
 dir_line='^[[:space:]]*dir[[:space:]]+([^[:space:]]+)[[:space:]]+([^[:space:]]+)[[:space:]]+(.*[^[:space:]])[[:space:]]*$'
 while IFS= read -r line || [[ -n "${line}" ]]; do
 	[[ "${line}" =~ ${dir_line} ]] || continue
@@ -156,12 +158,27 @@ while IFS= read -r line || [[ -n "${line}" ]]; do
 	case "${tool}" in
 	claude) claude="${path}" ;;
 	codex) codex="${path}" ;;
+	codex-failover)
+		[[ "${path}" == /* ]] || {
+			echo 'agent-account: Codex failover directories must be absolute' >&2
+			exit 1
+		}
+		codex_failover+=("${path}")
+		;;
 	esac
 done <<<"${config}"
+
+if [[ -n "${codex_failover[0]:-}" && "${codex}" != /* ]]; then
+	echo 'agent-account: Codex failover requires an absolute primary directory' >&2
+	exit 1
+fi
 
 printf 'account=%s\n' "${account}"
 [[ -z "${claude}" ]] || printf 'claude=%s\n' "${claude}"
 [[ -z "${codex}" ]] || printf 'codex=%s\n' "${codex}"
 for path in ${claude_failover[@]+"${claude_failover[@]}"}; do
 	printf 'claude-failover=%s\n' "${path}"
+done
+for path in ${codex_failover[@]+"${codex_failover[@]}"}; do
+	printf 'codex-failover=%s\n' "${path}"
 done

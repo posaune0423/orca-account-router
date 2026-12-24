@@ -41,6 +41,7 @@ jobs:
           test -z "$(git ls-files -- 'dist/**' 'src/*.js' 'src/*.mjs')"
           test -x scripts/agent-account.sh
           test -x scripts/claude-account-launch.sh
+          test -x scripts/codex-account-launch.sh
           "$ORCA_CLI" plugin validate . --json
           "$ORCA_CLI" plugin inspect . --json
       - name: Set up the development environment
