@@ -62,7 +62,7 @@ Keep a separate checkout of the repository in a stable location, even when the p
 2. Enter the absolute path to `scripts/claude-account-launch.sh` in your checkout and press Enter to save it. Quote the path in the Command field if it contains spaces.
 3. Ensure the real `claude` executable is on the launch environment's `PATH`.
 
-The wrapper reads the same routing file from the chat's launch directory and starts Claude with that configuration. If the resolver fails or there is no Claude mapping, the wrapper keeps the incoming environment and writes the fallback reason to `$XDG_STATE_HOME/agent-accounts/claude-launch.log` (default `~/.local/state/agent-accounts/claude-launch.log`). When Claude is missing from `PATH`, the wrapper exits with code 127.
+The wrapper reads the same routing file from the chat's launch directory and starts Claude with that configuration. An Orca launch stops if the resolver returns an error. A standalone launch with a resolver error, or any launch with no Claude mapping, keeps the incoming environment and writes the fallback reason to `$XDG_STATE_HOME/agent-accounts/claude-launch.log` (default `~/.local/state/agent-accounts/claude-launch.log`). When Claude is missing from `PATH`, the wrapper exits with code 127.
 
 ### Allow Orca to switch Claude chat accounts
 

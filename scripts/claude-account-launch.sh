@@ -17,13 +17,18 @@ log_fallback() (
 	mkdir -p -- "${state_dir}" && printf 'claude-account-launch: %s\n' "$1" >>"${state_dir}/claude-launch.log"
 )
 
+selected_home="${CLAUDE_CONFIG_DIR:-}"
+injected_home="${ORCA_CLAUDE_INJECTED_CONFIG_DIR:-}"
+entrypoint="${CLAUDE_CODE_ENTRYPOINT:-}"
+orca_launch=false
+if [[ "${entrypoint}" == orca || -n "${injected_home}" ]]; then
+	orca_launch=true
+fi
+
 fallback='account resolver failed'
 if resolution="$("${script%/*}/agent-account.sh" --dir "${PWD}" </dev/null 2>/dev/null)"; then
 	fallback='no Claude account mapping'
 	mapped_home=''
-	selected_home="${CLAUDE_CONFIG_DIR:-}"
-	injected_home="${ORCA_CLAUDE_INJECTED_CONFIG_DIR:-}"
-	entrypoint="${CLAUDE_CODE_ENTRYPOINT:-}"
 	failover_enabled=false
 	allowed_backup=false
 	while IFS= read -r line; do
@@ -41,7 +46,7 @@ if resolution="$("${script%/*}/agent-account.sh" --dir "${PWD}" </dev/null 2>/de
 		printf '%s\n' 'claude-account-launch: Claude failover requires an absolute primary directory' >&2
 		exit 1
 	fi
-	if "${failover_enabled}" && [[ "${entrypoint}" == orca || -n "${injected_home}" ]]; then
+	if "${failover_enabled}" && "${orca_launch}"; then
 		# A targeted Orca chat launch pins CLAUDE_CONFIG_DIR without updating the global marker.
 		if [[ "${entrypoint}" != orca && "${injected_home}" != "${selected_home}" ]] ||
 			{ [[ "${selected_home}" != "${mapped_home}" ]] && ! "${allowed_backup}"; }; then
@@ -54,6 +59,9 @@ if resolution="$("${script%/*}/agent-account.sh" --dir "${PWD}" </dev/null 2>/de
 		unset ORCA_CLAUDE_INJECTED_CONFIG_DIR
 		fallback=''
 	fi
+elif "${orca_launch}"; then
+	printf '%s\n' 'claude-account-launch: cannot verify the Claude route for this Orca launch' >&2
+	exit 1
 fi
 if [[ -n "${fallback}" ]]; then
 	log_fallback "${fallback}" 2>/dev/null || true

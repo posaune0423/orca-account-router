@@ -135,7 +135,7 @@ ORCA_CLAUDE_INJECTED_CONFIG_DIR='' launch "${folder}" "${SCRIPT}" ''
 assert_eq "${received[1]}" "${HOME}/folder profile" 'standalone launch still uses its route'
 
 reject_launch() {
-	local dir="$1" marker="$2" status=0
+	local dir="$1" marker="$2" expected="${3:-claude-account-launch: Orca selected a Claude account outside this route}" status=0
 	rm -f -- "${CLAUDE_TEST_CAPTURE}"
 	(
 		cd "${folder}"
@@ -146,7 +146,7 @@ reject_launch() {
 	assert_eq "${status}" 1 'refused launch exits with an error'
 	assert_eq "$([[ ! -e "${CLAUDE_TEST_CAPTURE}" ]] && printf absent)" absent 'refused launch never starts Claude'
 	assert_eq "$(cat "${TMP}/stdout")" '' 'refusal stays off the Claude protocol stream'
-	assert_eq "$(cat "${TMP}/stderr")" 'claude-account-launch: Orca selected a Claude account outside this route' 'refusal hides paths and arguments'
+	assert_eq "$(cat "${TMP}/stderr")" "${expected}" 'refusal hides paths and arguments'
 }
 
 reject_launch "${HOME}/different profile" "${HOME}/different profile"
@@ -162,10 +162,13 @@ assert_eq "$(cat "${TMP}/stdout")" '' 'missing mapping writes nothing of its own
 assert_eq "$(cat "${TMP}/stderr")" '' 'missing mapping leaves stderr to Claude'
 assert_eq "$(cat "${log}")" 'claude-account-launch: no Claude account mapping' 'missing mapping logs one generic line'
 
-printf "route * invalid\ndir invalid claude /private'fixture\n" >"${config}"
+printf "route * invalid\ndir invalid claude /private'fixture\ndir invalid claude-failover /permitted/fixture\n" >"${config}"
+reject_launch "${HOME}/different profile" "${HOME}/different profile" 'claude-account-launch: cannot verify the Claude route for this Orca launch'
+CLAUDE_CODE_ENTRYPOINT=orca reject_launch "${HOME}/different profile" '' 'claude-account-launch: cannot verify the Claude route for this Orca launch'
+unset ORCA_CLAUDE_INJECTED_CONFIG_DIR
 launch "${unmapped}" "${SCRIPT}" '' 'private argument'
 assert_eq "${received[1]}" "${CLAUDE_CONFIG_DIR}" 'resolver error preserves selected directory'
-assert_eq "${received[2]}" "${ORCA_CLAUDE_INJECTED_CONFIG_DIR}" 'resolver error preserves injection marker'
+assert_eq "${received[2]}" '<unset>' 'standalone resolver error leaves the marker unset'
 assert_eq "$(cat "${TMP}/stdout")" '' 'resolver error writes nothing of its own to stdout'
 assert_eq "$(cat "${TMP}/stderr")" '' 'resolver diagnostics stay off stderr'
 assert_eq "$(cat "${log}")" $'claude-account-launch: no Claude account mapping\nclaude-account-launch: account resolver failed' 'failure log excludes private paths and arguments'
