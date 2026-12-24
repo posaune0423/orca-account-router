@@ -78,7 +78,7 @@ In Orca, select one of the allowed accounts, enable **Automatic account switchin
 
 ## Behavior and limits
 
-- Terminal launches of Claude Code and Codex use `agent.launch.before` to prefix the resolved directories to the command. Both directories are passed through so agent subprocesses can inherit the route. Launches continue with the original command when no mapping can be applied.
+- For terminal launches of Claude Code and Codex, the `agent.launch.before` hook prefixes the resolved directories to the command. Both directories are passed through so agent subprocesses can inherit the route. The hook leaves the original command in place when no mapping can be applied. If that command uses the Claude wrapper, the wrapper still stops on a resolver error when Orca has injected a managed account.
 - Focusing a local workspace selects only its Codex account with `orca account select --agent codex`. That selection is global to the Orca host. A missing mapping leaves the existing selection in place. A new or changed mapping can take effect on the next workspace event, and a failed selection can retry. Claude chats use the launch wrapper. With the default Claude command, new chats use Orca's selected Claude account.
 - The plugin uses Orca's workspace list to confirm that a workspace is local. If Orca omits a workspace from that list, for example because the result is truncated, the plugin leaves the launch command and account selection as they are.
 - Fixed Claude chat routes can differ from the account Orca records for usage and recovery. Use `claude-failover` on routes that should follow Orca's managed account selection. See [upstream #53522](https://github.com/stablyai/orca/issues/53522).
