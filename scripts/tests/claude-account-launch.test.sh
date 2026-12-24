@@ -24,7 +24,7 @@ trap 'rm -rf "${TMP}"' EXIT
 export HOME="${TMP}/home"
 export XDG_CONFIG_HOME="${HOME}/.config"
 export XDG_STATE_HOME="${HOME}/.local/state"
-unset AGENT_ACCOUNTS_FILE GHQ_ROOT
+unset AGENT_ACCOUNTS_FILE GHQ_ROOT CLAUDE_CODE_ENTRYPOINT
 export CLAUDE_CONFIG_DIR="${HOME}/selected"
 export ORCA_CLAUDE_INJECTED_CONFIG_DIR="${HOME}/selected"
 export CLAUDE_TEST_MARKER='kept'
@@ -126,6 +126,11 @@ assert_eq "${received[5]}" --resume 'resume option comes through'
 assert_eq "${received[6]}" existing-session 'resume keeps the conversation ID'
 assert_eq "$(cat "${TMP}/stdout")" 'continue' 'resume preserves the pending input'
 
+CLAUDE_CODE_ENTRYPOINT=orca ORCA_CLAUDE_INJECTED_CONFIG_DIR='' launch "${folder}" "${SCRIPT}" '' --resume existing-session
+assert_eq "${received[1]}" "${HOME}/selected" 'Orca targeted resume can pin an account without a marker'
+CLAUDE_CODE_ENTRYPOINT=orca ORCA_CLAUDE_INJECTED_CONFIG_DIR="${HOME}/folder profile" launch "${folder}" "${SCRIPT}" '' --resume existing-session
+assert_eq "${received[1]}" "${HOME}/selected" 'Orca targeted resume uses the explicit pin instead of the stale marker'
+
 ORCA_CLAUDE_INJECTED_CONFIG_DIR='' launch "${folder}" "${SCRIPT}" ''
 assert_eq "${received[1]}" "${HOME}/folder profile" 'standalone launch still uses its route'
 
@@ -146,6 +151,8 @@ reject_launch() {
 
 reject_launch "${HOME}/different profile" "${HOME}/different profile"
 reject_launch "${HOME}/different profile" "${HOME}/selected"
+CLAUDE_CODE_ENTRYPOINT=orca reject_launch "${HOME}/different profile" "${HOME}/selected"
+CLAUDE_CODE_ENTRYPOINT=orca reject_launch '' ''
 
 rm "${config}"
 launch "${unmapped}" "${SCRIPT}" '' 'private argument'

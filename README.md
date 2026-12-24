@@ -74,7 +74,7 @@ dir personal claude /home/example/orca/claude-profiles/primary/home
 dir personal claude-failover /home/example/orca/claude-profiles/backup/home
 ```
 
-In Orca, select one of the allowed accounts, enable **Automatic account switching**, and pause accounts that should stay out of rotation. For this route, the wrapper uses Orca's injected account only if it matches an allowed directory. When Orca proposes another account, the wrapper refuses the launch. Launches without an Orca account marker use the primary directory. Orca handles limit tracking and session continuation.
+In Orca, select one of the allowed accounts, enable **Automatic account switching**, and pause accounts that should stay out of rotation. For this route, the wrapper uses Orca's chat account only if it matches an allowed directory. When Orca proposes another account, the wrapper refuses the launch. Standalone launches use the primary directory. Orca handles limit tracking and session continuation.
 
 ## Behavior and limits
 
