@@ -92,6 +92,8 @@ dir personal codex-failover /home/example/orca/codex-accounts/fixture-backup/hom
 
 Focusing a failover workspace keeps an allowed active Codex account, or selects the route's primary if the current account is outside the route. The wrapper verifies the `CODEX_HOME` Orca supplied for every Codex process it launches. It refuses missing routes, resolver errors, unavailable homes, and out-of-route selections before running Codex. It forwards arguments and standard I/O unchanged so Orca can start an app-server or resume an existing session. Standalone wrapper invocations use the primary when mapped and log resolver failures or missing mappings to `$XDG_STATE_HOME/agent-accounts/codex-launch.log` (default `~/.local/state/agent-accounts/codex-launch.log`).
 
+If you set `AGENT_ACCOUNT_RESOLVER` to use a custom executable, make the same absolute path available to the worker and the Codex launch environment. The terminal hook passes the worker's resolver to its guard and to the terminal command.
+
 ## Behavior and limits
 
 - For fixed terminal routes, the `agent.launch.before` hook prefixes the resolved directories so subprocesses can inherit them. For Codex failover routes, it checks the terminal's Orca-selected Codex home before running the command. A resolver error refuses a Codex terminal launch. The Claude wrapper also stops on a resolver error if Orca manages the launch.

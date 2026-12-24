@@ -36,7 +36,13 @@ selected_home="${CODEX_HOME:-}"
 mapped_home=''
 allowed_backup=false
 fallback='account resolver failed'
-if resolution="$("${script%/*}/agent-account.sh" --dir "${PWD}" </dev/null 2>/dev/null)"; then
+resolver="${AGENT_ACCOUNT_RESOLVER:-}"
+if [[ ! -e "${resolver}" ]]; then
+	resolver="${script%/*}/agent-account.sh"
+elif [[ "${resolver}" != /* ]]; then
+	resolver="${PWD}/${resolver}"
+fi
+if resolution="$("${resolver}" --dir "${PWD}" </dev/null 2>/dev/null)"; then
 	fallback='no Codex account mapping'
 	while IFS= read -r line; do
 		case "${line}" in

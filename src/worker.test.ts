@@ -1,5 +1,6 @@
 // Runs the worker as Orca would, with stub resolver and Orca CLI scripts in place of the real ones.
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { execFileSync } from "node:child_process"
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
@@ -152,15 +153,27 @@ test("passes launches it cannot route unchanged", async () => {
 })
 
 test("checks the shell's selected Codex home on a failover launch", async () => {
-  const { routeWithBackup, cleanup } = stubs()
+  const { dir, resolver, cleanup } = stubs()
   const worker = await mountWorker(main, { host: workspaceHost(), hooks: ["agent.launch.before"] })
   try {
-    routeWithBackup()
-    const event = launch("codex", "repo::/w/widget/be", "codex '--model' 'fixture model'")
+    const primary = join(dir, "primary")
+    const backup = join(dir, "backup")
+    mkdirSync(backup)
+    writeFileSync(resolver, `#!/bin/sh\nprintf 'account=fixture\\ncodex=${primary}\\ncodex-failover=${backup}\\n'\n`)
+    const event = launch("codex", "repo::/w/widget/be", "sh -c 'printf %s \"$AGENT_ACCOUNT_RESOLVER\"'")
     const result = await worker.hooks.fire("agent.launch.before", event)
     if (result.kind !== "continue") throw new Error(`Unexpected hook decision: ${result.reason}`)
-    assert.equal(result.event.command.endsWith(`/scripts/codex-account-launch.sh' --check-orca && ${event.command}`), true)
     assert.deepEqual(result.event.env, event.env)
+    assert.equal(execFileSync("/bin/sh", ["-c", result.event.command], {
+      cwd: dir,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        AGENT_ACCOUNT_RESOLVER: "",
+        AGENT_ACCOUNTS_FILE: join(dir, "no-default-config"),
+        CODEX_HOME: backup,
+      },
+    }), resolver)
   } finally {
     await worker.deactivate()
     cleanup()

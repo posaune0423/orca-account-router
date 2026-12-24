@@ -8,6 +8,7 @@
 // The bundled resolver reads the machine-local account mapping.
 import { execFile } from "node:child_process"
 import { existsSync } from "node:fs"
+import { resolve as absolutePath } from "node:path"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
 
@@ -24,10 +25,12 @@ function firstExisting(candidates: readonly (string | undefined)[]) {
 }
 
 function resolverPath() {
-  return firstExisting([
+  const resolver = firstExisting([
     process.env.AGENT_ACCOUNT_RESOLVER,
     fileURLToPath(new URL("../scripts/agent-account.sh", import.meta.url)),
   ])
+  if (!resolver) throw new Error("agent-account.sh not found; set AGENT_ACCOUNT_RESOLVER to its path")
+  return absolutePath(resolver)
 }
 
 function orcaCliPath() {
@@ -38,10 +41,7 @@ function orcaCliPath() {
   ])
 }
 
-// Throws when the resolver is missing so callers log it instead of routing nothing silently.
-async function resolve(dir: string) {
-  const resolver = resolverPath()
-  if (!resolver) throw new Error("agent-account.sh not found; set AGENT_ACCOUNT_RESOLVER to its path")
+async function resolve(dir: string, resolver: string) {
   const { stdout } = await run(resolver, ["--dir", dir], { timeout: RESOLVE_TIMEOUT_MS })
   return parseResolution(stdout)
 }
@@ -55,11 +55,13 @@ export default function activate(orca: OrcaWorkerApi) {
 
   orca.hooks.on("agent.launch.before", async (event, next) => {
     let dir: string | null = null
+    let resolver: string
     let resolution
     try {
       dir = await pathOf(event.workspaceId)
       if (!dir) return undefined
-      resolution = await resolve(dir)
+      resolver = resolverPath()
+      resolution = await resolve(dir, resolver)
     } catch (error) {
       if (event.agent === "codex") return { deny: "Cannot verify the Codex route for this Orca launch" }
       orca.log(`resolve failed for ${dir ?? event.workspaceId}: ${error}`)
@@ -67,9 +69,11 @@ export default function activate(orca: OrcaWorkerApi) {
     }
     if (!resolution) return undefined
     const routed = launchCommand(event.agent, event.command, resolution)
-    const command = event.agent === "codex" && resolution.codexFailover?.length
-      ? `${quote(codexLauncher)} --check-orca && ${routed ?? event.command}`
-      : routed
+    let command = routed
+    if (event.agent === "codex" && resolution.codexFailover?.length) {
+      const resolverEnv = `AGENT_ACCOUNT_RESOLVER=${quote(resolver)}`
+      command = `${resolverEnv} ${quote(codexLauncher)} --check-orca && ${resolverEnv} ${routed ?? event.command}`
+    }
     if (command === null) return undefined
     orca.log(`${event.agent} in ${dir} -> ${resolution.account}`)
     return next({ ...event, command })
@@ -92,7 +96,7 @@ export default function activate(orca: OrcaWorkerApi) {
         unroutable = id
         return
       }
-      const resolution = await resolve(path)
+      const resolution = await resolve(path, resolverPath())
       // Read the host selection after any previous write has landed.
       await selectionInFlight
       if (revision !== focusRevision) return
