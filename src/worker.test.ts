@@ -2,6 +2,7 @@
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { setTimeout as delay } from "node:timers/promises"
 import { assert, mockHost, mountWorker, test } from "orca/testing"
 import type { TestWorker } from "orca/testing"
 import type { PluginEvents, PluginHooks } from "orca/worker"
@@ -18,6 +19,7 @@ function stubs() {
   const cli = join(dir, "orca")
   const log = join(dir, "cli.log")
   const activeFile = join(dir, "active")
+  const listGate = join(dir, "list-gate")
   // Routes any path containing /widget/ to client, everything else to nothing.
   writeFileSync(
     resolver,
@@ -32,7 +34,10 @@ case "$2" in */widget/*) printf 'account=client\\nclaude=${CLIENT_CLAUDE}\\ncode
     `#!/bin/sh
 [ -e "${failFlag}" ] && exit 1
 echo "$*" >> "${log}"
-if [ "$2" = list ]; then cat "${activeFile}"; fi
+if [ "$2" = list ]; then
+  while [ -e "${listGate}" ]; do sleep .01; done
+  cat "${activeFile}"
+fi
 `,
   )
   chmodSync(resolver, 0o755)
@@ -58,8 +63,20 @@ if [ "$2" = list ]; then cat "${activeFile}"; fi
   }
   const setActive = (id: unknown) => writeFileSync(activeFile, JSON.stringify({ ok: true, result: { activeAccountId: id } }))
   const routeWithBackup = () =>
-    writeFileSync(resolver, `#!/bin/sh\nprintf 'account=fixture\\ncodex=${CLIENT_CODEX}\\ncodex-failover=${BACKUP_CODEX}\\n'\n`)
-  return { dir, resolver, calls, failCli, cleanup, setActive, routeWithBackup }
+    writeFileSync(
+      resolver,
+      `#!/bin/sh
+case "$2" in
+  */widget/*) printf 'account=fixture\\ncodex=${CLIENT_CODEX}\\ncodex-failover=${BACKUP_CODEX}\\n' ;;
+  *) printf 'account=other\\ncodex=/x/orca/codex-accounts/fixture-other/home\\n' ;;
+esac
+`,
+    )
+  const holdList = () => {
+    writeFileSync(listGate, "")
+    return () => rmSync(listGate, { force: true })
+  }
+  return { dir, resolver, calls, failCli, cleanup, setActive, routeWithBackup, holdList }
 }
 
 type AgentLaunch = PluginHooks["agent.launch.before"]["event"]
@@ -188,6 +205,31 @@ test("focus keeps allowed Codex accounts and selects primary after an out-of-rou
     await focus()
     assert.deepEqual(calls(), [list, list, list, list, "account select --agent codex --account fixture-codex --json"])
   } finally {
+    await worker.deactivate()
+    cleanup()
+  }
+})
+
+test("a slow failover selection read cannot override the next workspace", async () => {
+  const { calls, holdList, setActive, routeWithBackup, cleanup } = stubs()
+  const worker = await mountWorker(main, { host: workspaceHost(), events: ["workspace.changed"] })
+  const release = holdList()
+  routeWithBackup()
+  setActive("fixture-outside")
+  const focus = focusOn(worker)
+  const previous = focus("repo::/w/widget/be")
+  try {
+    const list = "account list --agent codex --json"
+    const deadline = Date.now() + 1_000
+    while (!calls().includes(list) && Date.now() < deadline) await delay(10)
+    assert.deepEqual(calls(), [list])
+    await focus("repo::/w/personal/app")
+    release()
+    await previous
+    assert.deepEqual(calls(), [list, "account select --agent codex --account fixture-other --json"])
+  } finally {
+    release()
+    await previous
     await worker.deactivate()
     cleanup()
   }

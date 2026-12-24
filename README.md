@@ -86,7 +86,7 @@ dir personal codex /home/example/orca/codex-accounts/fixture-primary/home
 dir personal codex-failover /home/example/orca/codex-accounts/fixture-backup/home
 ```
 
-1. In **Settings → Accounts**, enable **Automatic account switching**, pause every Codex account outside the allowed rotation, and enable **Share history across accounts** if you want terminal sessions to resume after switching. Orca chooses candidates globally and prepares history before invoking the wrapper. Choose an allowed primary or backup before opening the first session.
+1. In **Settings → Accounts**, enable **Automatic account switching** and pause every Codex account outside the allowed rotation. Orca chooses candidates globally and prepares history before invoking the wrapper. Choose an allowed primary or backup before opening the first session. For terminal sessions that should resume across accounts, enable **Share Codex history across accounts** under **Settings → Agents**.
 2. In **Settings → Agents → Codex → Command**, enter the absolute path to the wrapper in a stable checkout, followed by `--orca`. Quote paths containing spaces, for example `"/path with spaces/orca-account-router/scripts/codex-account-launch.sh" --orca`. Keep the real `codex` executable on Orca's launch `PATH`.
 3. Stop existing Codex chats and terminals for the route and launch again with the new command. Orca can reconnect to a running app-server without starting a process, and old terminal restores can reuse their saved command.
 

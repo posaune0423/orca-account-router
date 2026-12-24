@@ -78,10 +78,14 @@ export default function activate(orca: OrcaWorkerApi) {
   // Terminal changes also emit workspace.changed. Resolve again, but skip an identical selection.
   let selected: { path: string; accountId: string } | null = null
   let unroutable: string | null | undefined = null
+  let focusRevision = 0
+  let selectionInFlight: Promise<void> | undefined
   orca.events.on("workspace.changed", async ({ context }) => {
+    const revision = ++focusRevision
     const id = context?.workspaceId
     try {
       const path = await pathOf(id)
+      if (revision !== focusRevision) return
       if (!path) {
         selected = null
         if (id && id !== unroutable) orca.log(`focused ${id} has no local path; selection left as is`)
@@ -89,6 +93,9 @@ export default function activate(orca: OrcaWorkerApi) {
         return
       }
       const resolution = await resolve(path)
+      // Read the host selection after any previous write has landed.
+      await selectionInFlight
+      if (revision !== focusRevision) return
       const accountId = codexAccountId(resolution?.codex)
       if (!resolution || !accountId) {
         selected = null
@@ -103,6 +110,7 @@ export default function activate(orca: OrcaWorkerApi) {
         const { stdout } = await run(cli, ["account", "list", "--agent", "codex", "--json"], {
           timeout: RESOLVE_TIMEOUT_MS,
         })
+        if (revision !== focusRevision) return
         const reply: { ok?: boolean; result?: { activeAccountId?: unknown } } = JSON.parse(stdout)
         const active = reply.result?.activeAccountId
         if (!reply.ok || (active !== null && typeof active !== "string")) {
@@ -112,10 +120,15 @@ export default function activate(orca: OrcaWorkerApi) {
           return
         }
       }
-      await run(cli, ["account", "select", "--agent", "codex", "--account", accountId, "--json"])
+      selected = null
+      const selection = run(cli, ["account", "select", "--agent", "codex", "--account", accountId, "--json"])
+      selectionInFlight = selection.then(() => {}, () => {})
+      await selection
+      if (revision !== focusRevision) return
       selected = backups?.length ? null : { path, accountId }
       orca.log(`focused ${path} -> ${resolution.account}`)
     } catch (error) {
+      if (revision !== focusRevision) return
       selected = null
       orca.log(`account select failed: ${error}`)
     }
