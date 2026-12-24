@@ -125,6 +125,13 @@ assert_eq "$(resolve "${work_ssh}")" "${client_out}" "explicit route still resol
 printf 'route acme partial\ndir partial codex /only/codex\n' >"${AGENT_ACCOUNTS_FILE}"
 assert_eq "$(resolve "${work_ssh}")" $'account=partial\ncodex=/only/codex' "partial account"
 
+cat >>"${AGENT_ACCOUNTS_FILE}" <<'EOF'
+dir partial codex-failover /profiles/first backup/home
+dir unrelated codex-failover /profiles/unrelated/home
+dir partial codex-failover /profiles/second backup/home
+EOF
+assert_eq "$(resolve "${work_ssh}")" $'account=partial\ncodex=/only/codex\ncodex-failover=/profiles/first backup/home\ncodex-failover=/profiles/second backup/home' "only the matched route's Codex backups are emitted"
+
 # --- an account named after a tool still splits its fields correctly ----------------
 printf 'route * claude-team\ndir claude-team claude  /x/claude home \n' >"${AGENT_ACCOUNTS_FILE}"
 assert_eq "$(resolve "${mine}")" $'account=claude-team\nclaude=/x/claude home' "account named like a tool"
@@ -155,7 +162,8 @@ dir replacement codex /profiles/replacement/home
 dir original codex /profiles/other/home
 EOF
 mkdir "${TMP}/bin"
-export REAL_TR="$(command -v tr)"
+REAL_TR="$(command -v tr)"
+export REAL_TR
 cat >"${TMP}/bin/tr" <<'EOF'
 #!/usr/bin/env bash
 input="$(cat)"

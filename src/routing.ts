@@ -6,20 +6,23 @@ export type Resolution = {
   account: string
   claude?: string
   codex?: string
+  codexFailover?: string[]
 }
 
 type Workspace = { id: string; path: string; hostId: string | null; projectId?: string | null }
 
 const ROUTED_AGENTS = new Set(["claude", "codex"])
 
-/** Parses the resolver's `account=` / `claude=` / `codex=` lines; null when it named no account. */
+/** Parses the resolver's primary directories and Codex failover list. */
 export function parseResolution(stdout: string): Resolution | null {
   const result: Resolution = { account: "" }
   for (const line of stdout.split("\n")) {
     const eq = line.indexOf("=")
     if (eq <= 0) continue
     const key = line.slice(0, eq)
-    if (key === "account" || key === "claude" || key === "codex") result[key] = line.slice(eq + 1)
+    const value = line.slice(eq + 1)
+    if (key === "account" || key === "claude" || key === "codex") result[key] = value
+    if (key === "codex-failover") (result.codexFailover ??= []).push(value)
   }
   return result.account ? result : null
 }
@@ -44,7 +47,7 @@ export function listedPath(workspaces: readonly Workspace[], id: string) {
   return ws.path?.startsWith("/") ? ws.path : null
 }
 
-const quote = (value: string) => `'${value}'`
+export const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`
 
 /**
  * The launch command with both config directories set in front of it, or null to leave it.
@@ -58,11 +61,14 @@ export function launchCommand(agent: string, command: string, resolution: Resolu
   if ([claude, codex].some(dir => dir?.includes("'"))) return null
   const prefix = []
   if (claude) prefix.push(`CLAUDE_CONFIG_DIR=${quote(claude)}`, "ORCA_CLAUDE_INJECTED_CONFIG_DIR=")
-  if (codex) prefix.push(`CODEX_HOME=${quote(codex)}`, `ORCA_CODEX_HOME=${quote(codex)}`)
+  // Codex itself keeps the home Orca chose. Other agents still pass the primary to children.
+  if (codex && (agent !== "codex" || !resolution.codexFailover?.length)) {
+    prefix.push(`CODEX_HOME=${quote(codex)}`, `ORCA_CODEX_HOME=${quote(codex)}`)
+  }
   return prefix.length ? `${prefix.join(" ")} ${command}` : null
 }
 
 /** The Codex account id when its directory is managed by Orca. */
-export function codexAccountId(resolution: Resolution | null) {
-  return resolution?.codex?.match(/\/codex-accounts\/([^/]+)\/home\/?$/)?.[1] ?? null
+export function codexAccountId(home: string | undefined) {
+  return home?.match(/\/codex-accounts\/([^/]+)\/home\/?$/)?.[1] ?? null
 }
