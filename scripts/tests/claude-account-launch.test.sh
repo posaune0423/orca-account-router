@@ -102,6 +102,51 @@ assert_eq "${received[1]}" "${HOME}/repo profile" 'repository owner route'
 launch "${unmapped}" "${SCRIPT}" ''
 assert_eq "${received[1]}" "${HOME}/default profile" 'configured wildcard route'
 
+cat >>"${config}" <<EOF
+dir folder-account claude-failover ${HOME}/selected
+dir repo-account claude-failover ${HOME}/different profile
+EOF
+
+launch "${folder}" "${SCRIPT}" '' --session-id fresh-session
+assert_eq "${received[1]}" "${HOME}/selected" 'new chat uses the allowed Orca selection'
+assert_eq "${received[2]}" "${HOME}/selected" 'allowed launch preserves Orca attribution'
+assert_eq "${received[6]}" fresh-session 'new chat keeps the session ID'
+
+saved_config="${CLAUDE_CONFIG_DIR}"
+saved_marker="${ORCA_CLAUDE_INJECTED_CONFIG_DIR}"
+export CLAUDE_CONFIG_DIR="${HOME}/folder profile"
+export ORCA_CLAUDE_INJECTED_CONFIG_DIR="${CLAUDE_CONFIG_DIR}"
+launch "${folder}" "${SCRIPT}" 'continue' --resume existing-session
+assert_eq "${received[1]}" "${HOME}/folder profile" 'Orca can switch back to the primary'
+export CLAUDE_CONFIG_DIR="${saved_config}"
+export ORCA_CLAUDE_INJECTED_CONFIG_DIR="${saved_marker}"
+launch "${folder}" "${SCRIPT}" 'continue' --resume existing-session
+assert_eq "${received[1]}" "${HOME}/selected" 'resume uses the alternate account'
+assert_eq "${received[5]}" --resume 'resume option comes through'
+assert_eq "${received[6]}" existing-session 'resume keeps the conversation ID'
+assert_eq "$(cat "${TMP}/stdout")" 'continue' 'resume preserves the pending input'
+
+ORCA_CLAUDE_INJECTED_CONFIG_DIR='' launch "${folder}" "${SCRIPT}" ''
+assert_eq "${received[1]}" "${HOME}/folder profile" 'standalone launch still uses its route'
+
+reject_launch() {
+	local dir="$1" marker="$2" status=0
+	rm -f -- "${CLAUDE_TEST_CAPTURE}"
+	(
+		cd "${folder}"
+		export PATH="${shadow}:${bin}"
+		export CLAUDE_CONFIG_DIR="${dir}" ORCA_CLAUDE_INJECTED_CONFIG_DIR="${marker}"
+		exec "${SCRIPT}" --resume existing-session
+	) </dev/null >"${TMP}/stdout" 2>"${TMP}/stderr" 3>"${TMP}/extra-fd" || status=$?
+	assert_eq "${status}" 1 'refused launch exits with an error'
+	assert_eq "$([[ ! -e "${CLAUDE_TEST_CAPTURE}" ]] && printf absent)" absent 'refused launch never starts Claude'
+	assert_eq "$(cat "${TMP}/stdout")" '' 'refusal stays off the Claude protocol stream'
+	assert_eq "$(cat "${TMP}/stderr")" 'claude-account-launch: Orca selected a Claude account outside this route' 'refusal hides paths and arguments'
+}
+
+reject_launch "${HOME}/different profile" "${HOME}/different profile"
+reject_launch "${HOME}/different profile" "${HOME}/selected"
+
 rm "${config}"
 launch "${unmapped}" "${SCRIPT}" '' 'private argument'
 assert_eq "${received[1]}" "${CLAUDE_CONFIG_DIR}" 'missing mapping preserves selected directory'

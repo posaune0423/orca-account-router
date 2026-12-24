@@ -64,12 +64,24 @@ Keep a separate checkout of the repository in a stable location, even when the p
 
 The wrapper reads the same routing file from the chat's launch directory and starts Claude with that configuration. If the resolver fails or there is no Claude mapping, the wrapper keeps the incoming environment and writes the fallback reason to `$XDG_STATE_HOME/agent-accounts/claude-launch.log` (default `~/.local/state/agent-accounts/claude-launch.log`). When Claude is missing from `PATH`, the wrapper exits with code 127.
 
+### Allow Orca to switch Claude chat accounts
+
+Add a `dir <account alias> claude-failover <absolute configuration directory>` line for each additional Orca-managed Claude account the route may use. The `dir <account alias> claude` entry supplies the primary directory. Copy the managed profile paths from `orca account list --agent claude --json`.
+
+```text
+route * personal
+dir personal claude /home/example/orca/claude-profiles/primary/home
+dir personal claude-failover /home/example/orca/claude-profiles/backup/home
+```
+
+In Orca, select one of the allowed accounts, enable **Automatic account switching**, and pause accounts that should stay out of rotation. For this route, the wrapper uses Orca's injected account only if it matches an allowed directory. When Orca proposes another account, the wrapper refuses the launch. Launches without an Orca account marker use the primary directory. Orca handles limit tracking and session continuation.
+
 ## Behavior and limits
 
 - Terminal launches of Claude Code and Codex use `agent.launch.before` to prefix the resolved directories to the command. Both directories are passed through so agent subprocesses can inherit the route. Launches continue with the original command when no mapping can be applied.
 - Focusing a local workspace selects only its Codex account with `orca account select --agent codex`. That selection is global to the Orca host. A missing mapping leaves the existing selection in place. A new or changed mapping can take effect on the next workspace event, and a failed selection can retry. Claude chats use the launch wrapper. With the default Claude command, new chats use Orca's selected Claude account.
 - The plugin uses Orca's workspace list to confirm that a workspace is local. If Orca omits a workspace from that list, for example because the result is truncated, the plugin leaves the launch command and account selection as they are.
-- Orca records its selected Claude account separately from the wrapper's actual login. Usage display, automatic switching after a limit, and resuming an existing chat can use the recorded account. See [upstream #53522](https://github.com/stablyai/orca/issues/53522).
+- Fixed Claude chat routes can differ from the account Orca records for usage and recovery. Use `claude-failover` on routes that should follow Orca's managed account selection. See [upstream #53522](https://github.com/stablyai/orca/issues/53522).
 - Codex chats share Orca's app-server and reconnects can bypass the launch command. A Codex wrapper cannot reliably set the account per chat. Focus-based selection remains a workaround for the next chat.
 - The plugin logs successful routes as `<agent> in <path> -> <account>` and `focused <path> -> <account>`. Logs may contain local paths and account aliases.
 

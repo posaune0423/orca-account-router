@@ -20,14 +20,38 @@ log_fallback() (
 fallback='account resolver failed'
 if resolution="$("${script%/*}/agent-account.sh" --dir "${PWD}" </dev/null 2>/dev/null)"; then
 	fallback='no Claude account mapping'
+	mapped_home=''
+	injected_home="${ORCA_CLAUDE_INJECTED_CONFIG_DIR:-}"
+	failover_enabled=false
+	allowed_backup=false
 	while IFS= read -r line; do
-		if [[ "${line}" == claude=?* ]]; then
-			export CLAUDE_CONFIG_DIR="${line#claude=}"
-			unset ORCA_CLAUDE_INJECTED_CONFIG_DIR
-			fallback=''
-			break
-		fi
+		case "${line}" in
+		claude=?*) mapped_home="${line#claude=}" ;;
+		claude-failover=*)
+			failover_enabled=true
+			if [[ "${injected_home}" == /* && "${injected_home}" == "${line#claude-failover=}" ]]; then
+				allowed_backup=true
+			fi
+			;;
+		esac
 	done <<<"${resolution}"
+	if "${failover_enabled}" && [[ "${mapped_home}" != /* ]]; then
+		printf '%s\n' 'claude-account-launch: Claude failover requires an absolute primary directory' >&2
+		exit 1
+	fi
+	if "${failover_enabled}" && [[ -n "${injected_home}" ]]; then
+		# Orca owns the retry and attributes the result to its selected account.
+		if [[ "${injected_home}" != "${CLAUDE_CONFIG_DIR:-}" ]] ||
+			{ [[ "${injected_home}" != "${mapped_home}" ]] && ! "${allowed_backup}"; }; then
+			printf '%s\n' 'claude-account-launch: Orca selected a Claude account outside this route' >&2
+			exit 1
+		fi
+		fallback=''
+	elif [[ -n "${mapped_home}" ]]; then
+		export CLAUDE_CONFIG_DIR="${mapped_home}"
+		unset ORCA_CLAUDE_INJECTED_CONFIG_DIR
+		fallback=''
+	fi
 fi
 if [[ -n "${fallback}" ]]; then
 	log_fallback "${fallback}" 2>/dev/null || true
