@@ -8,10 +8,12 @@
 #   path client ~/bots/client-bot  # directory (and below) -> account; beats routes
 #   dir client claude /path/to/home  # account tool directory (rest of the line)
 #   dir client codex /path/to/home
+#   dir personal claude-failover /path/to/another/home  # additional Orca chat account
 #
 # The owner comes from the origin remote, else from a <ghq root>/<host>/<owner>/
 # path. Owners match case-insensitively. Prints `account=`, `claude=` and
-# `codex=` lines for the tools the account defines; prints nothing when the
+# `codex=` lines for the tools the account defines, plus `claude-failover=`
+# for each additional Claude chat account; prints nothing when the
 # file or a matching route is missing.
 set -euo pipefail
 
@@ -136,12 +138,17 @@ account="${account:-${fallback}}"
 
 claude=""
 codex=""
+claude_failover=()
 dir_line='^[[:space:]]*dir[[:space:]]+([^[:space:]]+)[[:space:]]+([^[:space:]]+)[[:space:]]+(.*[^[:space:]])[[:space:]]*$'
 while IFS= read -r line || [[ -n "${line}" ]]; do
 	[[ "${line}" =~ ${dir_line} ]] || continue
 	[[ "${BASH_REMATCH[1]}" == "${account}" ]] || continue
 	tool="${BASH_REMATCH[2]}"
 	path="${BASH_REMATCH[3]}"
+	if [[ "${tool}" == claude-failover ]]; then
+		claude_failover+=("${path}")
+		continue
+	fi
 	if [[ "${path}" == *"'"* ]]; then
 		echo "agent-account: directory must not contain a single quote: ${path}" >&2
 		exit 1
@@ -155,3 +162,6 @@ done <<<"${config}"
 printf 'account=%s\n' "${account}"
 [[ -z "${claude}" ]] || printf 'claude=%s\n' "${claude}"
 [[ -z "${codex}" ]] || printf 'codex=%s\n' "${codex}"
+for path in ${claude_failover[@]+"${claude_failover[@]}"}; do
+	printf 'claude-failover=%s\n' "${path}"
+done

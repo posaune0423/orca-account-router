@@ -24,7 +24,7 @@ trap 'rm -rf "${TMP}"' EXIT
 export HOME="${TMP}/home"
 export XDG_CONFIG_HOME="${HOME}/.config"
 export XDG_STATE_HOME="${HOME}/.local/state"
-unset AGENT_ACCOUNTS_FILE GHQ_ROOT
+unset AGENT_ACCOUNTS_FILE GHQ_ROOT CLAUDE_CODE_ENTRYPOINT
 export CLAUDE_CONFIG_DIR="${HOME}/selected"
 export ORCA_CLAUDE_INJECTED_CONFIG_DIR="${HOME}/selected"
 export CLAUDE_TEST_MARKER='kept'
@@ -102,6 +102,58 @@ assert_eq "${received[1]}" "${HOME}/repo profile" 'repository owner route'
 launch "${unmapped}" "${SCRIPT}" ''
 assert_eq "${received[1]}" "${HOME}/default profile" 'configured wildcard route'
 
+cat >>"${config}" <<EOF
+dir folder-account claude-failover ${HOME}/selected
+dir repo-account claude-failover ${HOME}/different profile
+EOF
+
+launch "${folder}" "${SCRIPT}" '' --session-id fresh-session
+assert_eq "${received[1]}" "${HOME}/selected" 'new chat uses the allowed Orca selection'
+assert_eq "${received[2]}" "${HOME}/selected" 'allowed launch preserves Orca attribution'
+assert_eq "${received[6]}" fresh-session 'new chat keeps the session ID'
+
+saved_config="${CLAUDE_CONFIG_DIR}"
+saved_marker="${ORCA_CLAUDE_INJECTED_CONFIG_DIR}"
+export CLAUDE_CONFIG_DIR="${HOME}/folder profile"
+export ORCA_CLAUDE_INJECTED_CONFIG_DIR="${CLAUDE_CONFIG_DIR}"
+launch "${folder}" "${SCRIPT}" 'continue' --resume existing-session
+assert_eq "${received[1]}" "${HOME}/folder profile" 'Orca can switch back to the primary'
+export CLAUDE_CONFIG_DIR="${saved_config}"
+export ORCA_CLAUDE_INJECTED_CONFIG_DIR="${saved_marker}"
+launch "${folder}" "${SCRIPT}" 'continue' --resume existing-session
+assert_eq "${received[1]}" "${HOME}/selected" 'resume uses the alternate account'
+assert_eq "${received[5]}" --resume 'resume option comes through'
+assert_eq "${received[6]}" existing-session 'resume keeps the conversation ID'
+assert_eq "$(cat "${TMP}/stdout")" 'continue' 'resume preserves the pending input'
+
+CLAUDE_CODE_ENTRYPOINT=orca ORCA_CLAUDE_INJECTED_CONFIG_DIR='' launch "${folder}" "${SCRIPT}" '' --resume existing-session
+assert_eq "${received[1]}" "${HOME}/selected" 'Orca targeted resume can pin an account without a marker'
+CLAUDE_CODE_ENTRYPOINT=orca ORCA_CLAUDE_INJECTED_CONFIG_DIR="${HOME}/folder profile" launch "${folder}" "${SCRIPT}" '' --resume existing-session
+assert_eq "${received[1]}" "${HOME}/selected" 'Orca targeted resume uses the explicit pin instead of the stale marker'
+
+ORCA_CLAUDE_INJECTED_CONFIG_DIR='' launch "${folder}" "${SCRIPT}" ''
+assert_eq "${received[1]}" "${HOME}/folder profile" 'standalone launch still uses its route'
+
+reject_launch() {
+	local dir="$1" marker="$2" expected="${3:-claude-account-launch: Orca selected a Claude account outside this route}" status=0
+	rm -f -- "${CLAUDE_TEST_CAPTURE}"
+	(
+		cd "${folder}"
+		export PATH="${shadow}:${bin}"
+		export CLAUDE_CONFIG_DIR="${dir}" ORCA_CLAUDE_INJECTED_CONFIG_DIR="${marker}"
+		exec "${SCRIPT}" --resume existing-session
+	) </dev/null >"${TMP}/stdout" 2>"${TMP}/stderr" 3>"${TMP}/extra-fd" || status=$?
+	assert_eq "${status}" 1 'refused launch exits with an error'
+	assert_eq "$([[ ! -e "${CLAUDE_TEST_CAPTURE}" ]] && printf absent)" absent 'refused launch never starts Claude'
+	assert_eq "$(cat "${TMP}/stdout")" '' 'refusal stays off the Claude protocol stream'
+	assert_eq "$(cat "${TMP}/stderr")" "${expected}" 'refusal hides paths and arguments'
+}
+
+reject_launch "${HOME}/different profile" "${HOME}/different profile"
+reject_launch "${HOME}/different profile" "${HOME}/selected"
+CLAUDE_CODE_ENTRYPOINT=orca reject_launch "${HOME}/different profile" "${HOME}/selected"
+CLAUDE_CODE_ENTRYPOINT=orca reject_launch '' ''
+
 rm "${config}"
 launch "${unmapped}" "${SCRIPT}" '' 'private argument'
 assert_eq "${received[1]}" "${CLAUDE_CONFIG_DIR}" 'missing mapping preserves selected directory'
@@ -110,10 +162,13 @@ assert_eq "$(cat "${TMP}/stdout")" '' 'missing mapping writes nothing of its own
 assert_eq "$(cat "${TMP}/stderr")" '' 'missing mapping leaves stderr to Claude'
 assert_eq "$(cat "${log}")" 'claude-account-launch: no Claude account mapping' 'missing mapping logs one generic line'
 
-printf "route * invalid\ndir invalid claude /private'fixture\n" >"${config}"
+printf "route * invalid\ndir invalid claude /private'fixture\ndir invalid claude-failover /permitted/fixture\n" >"${config}"
+reject_launch "${HOME}/different profile" "${HOME}/different profile" 'claude-account-launch: cannot verify the Claude route for this Orca launch'
+CLAUDE_CODE_ENTRYPOINT=orca reject_launch "${HOME}/different profile" '' 'claude-account-launch: cannot verify the Claude route for this Orca launch'
+unset ORCA_CLAUDE_INJECTED_CONFIG_DIR
 launch "${unmapped}" "${SCRIPT}" '' 'private argument'
 assert_eq "${received[1]}" "${CLAUDE_CONFIG_DIR}" 'resolver error preserves selected directory'
-assert_eq "${received[2]}" "${ORCA_CLAUDE_INJECTED_CONFIG_DIR}" 'resolver error preserves injection marker'
+assert_eq "${received[2]}" '<unset>' 'standalone resolver error leaves the marker unset'
 assert_eq "$(cat "${TMP}/stdout")" '' 'resolver error writes nothing of its own to stdout'
 assert_eq "$(cat "${TMP}/stderr")" '' 'resolver diagnostics stay off stderr'
 assert_eq "$(cat "${log}")" $'claude-account-launch: no Claude account mapping\nclaude-account-launch: account resolver failed' 'failure log excludes private paths and arguments'
